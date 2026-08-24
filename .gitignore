@@ -1,0 +1,11 @@
+# Datasets are never committed. They live once, shared, at AMAT_DATA_ROOT.
+emps/
+emps-main/
+nist/
+
+# Generated outputs are reproducible from code
+outputs/
+
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

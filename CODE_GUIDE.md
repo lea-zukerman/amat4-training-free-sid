@@ -605,6 +605,7 @@ return min(viable, key=lambda r: hist_w + grad_w)
 | `run_random_source.py` | בלי דירוג בכלל |
 | `run_copying_study.py` | 40 מקורות — האם `uniformity` מנבא |
 | `run_shape_scale.py` | פער המספריים — למה מוטות יוצאים מעוקלים |
+| `run_step_count.py` | כמה צעדי דיפוזיה באמת צריך — רוויה ב-4 |
 
 **`run_tests.py` הוא כתיבה עצמית** כי pip חסום (SSL). הטסטים נשארים
 תואמי-pytest — פונקציות רגילות, `assert` רגיל, **בלי `@pytest.fixture`**.

@@ -16,6 +16,7 @@ python run_optimize.py              # settings sweep driven by the failing gates
 python run_nist_verify.py           # L4 correctness gate on the NIST fixture
 python run_furniture_audit.py v6 v7 # L1 furniture policy support audit
 python run_shape_scale.py 12        # why elongated particles come out curved
+python run_step_count.py 6          # how many diffusion steps are needed
 python run_tests.py                 # 110 tests
 ```
 
@@ -125,6 +126,49 @@ Two hypotheses tested and **both refuted**:
 * **More steps** did nothing (0.61 → 0.62) at double the runtime, on either patch
   size. Their strongest causal evidence was step count (A2 vs A3); it does not
   transfer here, most likely because they use 2 pyramid scales to our 5.
+
+### Step count — 8 was chosen, not justified (`run_step_count.py`)
+
+The shipped value is 8, the dataclass default is 12, and neither is explained.
+The sweep above only ever compared 8 against 16, so the direction where an
+interesting answer could live -- fewer than 8 -- was never tested. The document
+asks for it directly in L4 ("How many sampling steps are actually needed? What
+happens with too few steps?").
+
+Swept over 6 top-ranked sources, 2 seeds each:
+
+| steps | s/sample | fine | coarse | copy | diversity |
+|---|---|---|---|---|---|
+| 1 | **0.7** | 0.69 | 0.72 | **0.029** | 0.238 |
+| 2 | 1.4 | 0.74 | 0.77 | 0.078 | 0.256 |
+| **4** | **2.9** | **0.76** | 0.78 | 0.084 | 0.264 |
+| 8 (shipped) | 5.7 | 0.76 | 0.77 | 0.084 | 0.263 |
+| 16 | 11.2 | 0.77 | 0.80 | 0.087 | 0.266 |
+
+**Fine contrast saturates at 4 steps** -- 0.762 at T=4 against 0.761 at T=8 and
+0.768 at T=16. Half the shipped compute is doing nothing measurable, and the
+16-vs-8 result above understated it by only looking upward.
+
+**One step is genuinely worse** (0.691), so this is a real saturation point rather
+than "steps do nothing". A first pass on one source suggested T=1 matched T=8
+exactly; it did not survive five more sources. Recorded because the single-source
+version was wrong in a way that would have been reported as a 6x speed-up.
+
+**Copying rises with step count**: 0.029 at T=1 against 0.084 from T=2 on. The
+jump is concentrated in one source (`0289bd97e6`, 0.13 -> 0.39) rather than spread
+across all six, so it is a tendency in an already-copying source rather than a
+general effect. It does mean fewer steps is not purely a cost saving -- T=1 trades
+0.07 of fine contrast for less copying, which is a trade, not a free win.
+
+**Classification the document asks for in L6.** Reducing steps is neither purely a
+runtime change nor purely a distribution change, and saying either alone would be
+wrong: the measured statistics are unchanged from T=4 up, while the individual
+image is not (RMSE 0.138 between the T=16 and T=8 images at matched seed). Same
+distribution as far as four metrics can see, different sample.
+
+**Not changed in the shipped config.** The gates that fail are shape gates, and no
+step count touches them; dropping to 4 would halve runtime without improving what
+is actually broken. Recorded as a measured saving available on request.
 
 Measured orientation coherence by scale, which explains why:
 

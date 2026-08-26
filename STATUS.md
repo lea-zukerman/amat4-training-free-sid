@@ -17,6 +17,7 @@ python run_nist_verify.py           # L4 correctness gate on the NIST fixture
 python run_furniture_audit.py v6 v7 # L1 furniture policy support audit
 python run_shape_scale.py 12        # why elongated particles come out curved
 python run_step_count.py 6          # how many diffusion steps are needed
+python run_scale_ablation.py 4      # L5 scale ablation, both arms
 python run_tests.py                 # 110 tests
 ```
 
@@ -125,7 +126,60 @@ Two hypotheses tested and **both refuted**:
   a lower N_eff.
 * **More steps** did nothing (0.61 → 0.62) at double the runtime, on either patch
   size. Their strongest causal evidence was step count (A2 vs A3); it does not
-  transfer here, most likely because they use 2 pyramid scales to our 5.
+  transfer here. The guess recorded here was that our 7 pyramid scales against
+  their 2 explained it — see the scale ablation below, which does not support it.
+
+### Scale count — the L5 ablation the document asks for (`run_scale_ablation.py`)
+
+Declared missing until now, and it decides a standing guess: this pipeline uses 7
+levels and the team lead's configuration uses 2.
+
+`factor` is the knob a user turns, but it confounds level count with the spacing
+between levels, so the two are separated. Over 4 top-ranked sources, 2 seeds:
+
+**Arm A — vary `factor`** (count and spacing move together):
+
+| factor | levels | s/sample | fine | coarse | copy |
+|---|---|---|---|---|---|
+| 0.50 | 3 | **4.6** | **0.72** | 0.64 | 0.013 |
+| 0.60 | 4 | 5.3 | 0.70 | 0.66 | 0.021 |
+| **0.75 (shipped)** | 7 | 8.6 | 0.69 | **0.69** | 0.021 |
+
+**Arm B — `factor` fixed at 0.75, keep only the finest N levels** (only the count
+moves):
+
+| levels | fine | coarse |
+|---|---|---|
+| 2 | 0.69 | **0.28** |
+| 3 | 0.69 | 0.36 |
+| 5 | 0.66 | 0.52 |
+| **7** | 0.69 | **0.69** |
+
+**The two arms disagree, which is why they were separated.** Arm A makes wider
+spacing look mildly better on fine contrast (0.69 → 0.72). Arm B shows the level
+count is what holds large-scale structure: dropping to 2 levels collapses coarse
+contrast by a factor of 2.5 while fine contrast does not move at all. Arm A's small
+fine-contrast gain is a *trade* against coarse structure, not an improvement.
+
+**Consequences:**
+
+1. **7 levels is now justified by measurement**, not by the default it started as.
+   The spec's stated reason was "smoother transitions"; what the levels actually
+   buy is large-scale structure, which is a different claim.
+2. **The 2-scale guess is not supported.** Two levels is where coarse contrast is
+   worst. Whatever explains the team lead's step-count result, this is evidence
+   against scale count being it.
+3. **Nothing changed in the shipped configuration.** `factor` stays 0.75.
+4. Had only `fine` been measured, 2 levels would have looked equivalent to 7 and
+   30% cheaper. `scale_contrast` is the metric that prevents that mistake, and it
+   exists because an earlier calibration made exactly it.
+
+**`factor` was never in any sweep.** The spec planned to scan 0.7 / 0.75 / 0.8 --
+a neighbourhood around the chosen value, not including the alternative anyone
+would actually compare against -- and even that scan never ran. The same shape
+appears in `steps_per_level` (chosen 8, swept 8 and 16) and `patch_size` (chosen 7,
+swept 7, 11, 15): the value was picked at design time and then probed in one
+direction only.
 
 ### Step count — 8 was chosen, not justified (`run_step_count.py`)
 
@@ -252,7 +306,7 @@ Their strongest causal evidence is step count (A2 vs A3 differ only in T).
 | L2 pyramid + patches | **done** — furniture-excluded banks |
 | L3 denoiser | **done** — closed form + N_eff diagnostic |
 | L4 single-scale sampler | **done** — verified on NIST fixture |
-| L5 coarse-to-fine | **done** — including label-validity measurement |
+| L5 coarse-to-fine | **done** — label validity measured, scale ablation run |
 | L6 efficiency | **partial** — stride/PCA/topk measured; no exact-vs-fast equivalence test |
 | L7 evaluation | **partial** — metrics done; see gaps |
 

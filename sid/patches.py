@@ -119,6 +119,9 @@ class PatchBank:
     Z: np.ndarray | None = None  # (N, k) float32 -- distance-space coordinates
     mean: np.ndarray | None = None  # (d,) PCA mean, None when no projection
     components: np.ndarray | None = None  # (k, d) PCA basis, None when no projection
+    # Provenance, not a pixel property: inspecting X cannot tell "furniture was
+    # excluded" apart from "this source had none", and only the first is a guard.
+    exclusion_applied: bool = False
     sq_norms: np.ndarray = field(init=False)
 
     def __post_init__(self) -> None:
@@ -165,8 +168,9 @@ class PatchBank:
             idx = rng.choice(X.shape[0], size=max_patches, replace=False)
             X = np.ascontiguousarray(X[idx])
 
+        applied = exclude is not None
         if n_components is None or n_components >= X.shape[1]:
-            return cls(X=X, size=size)
+            return cls(X=X, size=size, exclusion_applied=applied)
 
         mean = X.mean(axis=0)
         centred = X - mean
@@ -179,6 +183,7 @@ class PatchBank:
             Z=np.ascontiguousarray(centred @ components.T, dtype=np.float32),
             mean=mean.astype(np.float32),
             components=components,
+            exclusion_applied=applied,
         )
 
     def __len__(self) -> int:

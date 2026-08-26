@@ -139,7 +139,10 @@ fig.suptitle(
     fontsize=12,
 )
 fig.tight_layout(rect=(0, 0, 1, 0.97))
-path = OUT / "random_sources.png"
+# Seed-stamped: a fixed filename let one draw silently overwrite another's figure
+# while the surrounding text still described the first, which is how this project
+# came to report "5 of 5 copied" beside a figure showing 1 of 5.
+path = OUT / f"random_sources_seed{DRAW_SEED}.png"
 fig.savefig(path, dpi=100, bbox_inches="tight", facecolor="white")
 
 ok = [r for r in rows if not r["error"]]

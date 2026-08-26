@@ -14,8 +14,8 @@ python run_failure_gallery.py       # where the method breaks, across the rankin
 python run_random_source.py 5       # what happens with NO source selection
 python run_optimize.py              # settings sweep driven by the failing gates
 python run_nist_verify.py           # L4 correctness gate on the NIST fixture
-python run_furniture_audit.py       # L1 furniture policy support audit
-python run_tests.py                 # 100 tests
+python run_furniture_audit.py v6 v7 # L1 furniture policy support audit
+python run_tests.py                 # 110 tests
 ```
 
 Data lives once, shared, at `AMAT_DATA_ROOT` (`C:\AMAT_data`). Nothing is copied
@@ -25,30 +25,59 @@ Read `WALKTHROUGH.md` first — it explains each layer, in Hebrew.
 
 ## THE headline result — source selection is not optional
 
-Five sources drawn **uniformly at random** from the 366 eligible, no ranking:
+**Corrected.** An earlier version of this section claimed "5 of 5 copied, median
+0.88" from a single draw of five. That claim was written from one draw
+(`run_random_source.py 5 20260824`) while the figure it cited had been overwritten
+by a different draw (seed 777) showing **1 of 5** copying, median 0.003 — and the
+draw seed was recorded in neither. Two draws of five gave opposite answers, which
+is what n=5 is worth here. The 40-source study below is the claim that survives.
+
+**`run_copying_study.py` — 40 sources drawn uniformly, seed 20260825:**
 
 | | copy_fraction |
 |---|---|
 | ranked source `f32c7bd62b` | **0.0000** — generating |
-| 5 random sources | **0.83, 0.92, 0.20, 0.88, 0.94** — all copying |
+| 40 random sources, quartiles | **0.024 / 0.351 / 0.690** |
 
-**5 of 5 copied. Median 0.88.** And they *look better* than the ranked result:
-fine contrast up to 1.20, crisp particles, convincing texture — because copying
-always wins on similarity metrics.
+**Only 13 of 40 (32.5%) generate rather than copy.** Roughly two in three random
+sources collapse into retrieval, and the copies *look better* than the ranked
+result — crisp particles, convincing texture — because copying always wins on
+similarity metrics.
 
 **Why:** the method assumes the source is statistically stationary. A frame with
 two particles on empty background gives the bank nothing but "background" and
 "one edge", so it degenerates into retrieval. The same collapse `topk=1`
 demonstrates in the L3 toy test.
 
+**Which source properties predict it** (Spearman over the 40):
+
+| predictor | rho | p |
+|---|---|---|
+| **noise** | **−0.56** | **0.0002** |
+| **structure** | **−0.47** | **0.0024** |
+| score | −0.16 | 0.33 |
+| contrast | +0.06 | 0.71 |
+| **uniformity** | **+0.04** | **0.80** |
+
+**`uniformity` does not predict copying.** That refutes the reading this section
+previously gave — it had generalised from one draw in which the good source
+happened to have the lowest uniformity. What actually predicts a generating
+source is **noise and fine structure**: a source with texture everywhere gives the
+bank enough distinct patches that no single one dominates the weighted average.
+
 **Consequences:**
 1. Source selection is a **precondition of the method**, not a polish step.
-2. The ranking module works — `uniformity` was 0.055 for the good source
-   vs 0.085–0.271 for the random ones.
-3. `copy_fraction` is the only metric that catches this. Without it, all five
+2. The ranking formula in `sid/source.py` penalises noise (`1 + 40·noise`) —
+   which is *backwards* for this purpose. Ranking optimises visual quality; the
+   two strongest predictors of generating rather than copying point the other
+   way. The ranking is not wrong, but it is not selecting for the property that
+   matters most here, and that is untested.
+3. `copy_fraction` is the only metric that catches this. Without it, 27 of the 40
    would have been reported as successes.
 
-Figures: `outputs/random/random_sources.png`, `outputs/failures/failure_gallery.png`.
+Figures: `outputs/random/random_sources_seed777.png` (5 sources, policy v7),
+`outputs/copying_study/copying_study.png` (40 sources),
+`outputs/failures/failure_gallery.png`.
 
 ## Full pipeline result (source `f32c7bd62b`, 192x192, 8 samples)
 
@@ -59,7 +88,10 @@ Figures: `outputs/random/random_sources.png`, `outputs/failures/failure_gallery.
 | fine contrast | 0.61 | **FAIL** — target 1.0 |
 | coarse structure | 0.59 | **FAIL** — target 1.0 |
 
-Runtime **7.3 s/sample on CPU**, no GPU, no training. 100 tests passing.
+Runtime **7.3 s/sample on CPU**, no GPU, no training. 110 tests passing.
+
+> Generated under furniture policy v6. The v7 fix below changes the mask on this
+> source (support 0.701 → 0.677); the panel has not been regenerated since.
 
 **What the images show:** local texture is convincing, global shape is not. The
 source has straight rigid rods; the samples produce curved worms.
@@ -194,16 +226,108 @@ Six versions, each kept with what it caught and what it broke. Tuned on
 | v3 area floor | ignore specks | missed thin bars |
 | v4 lines | long straight runs | **worst image kept 9% support** — masked dark substrates |
 | v5 local contrast | components must stand out | line detector still masked 70% of a dark panel |
-| **v6 thin lines** | lines thin *and* locally contrasting | current |
+| v6 thin lines | lines thin *and* locally contrasting | **recall 0.00 on `ec2cc16d2a`** — see below |
+| **v7 relative extremes** | image-relative saturation, panel-scaled window, bulk rule | current |
 
-Audit over 60 real images: mean support 0.895, worst 0.579 (was 0.094 at v4).
+Audit over the frozen 60-image sample (`python run_furniture_audit.py v6 v7`):
+
+| policy | mask % | mean support | images affected | worst |
+|---|---|---|---|---|
+| v6 | 9.90 | 0.895 | 19 / 60 | 0.579 |
+| **v7** | 10.54 | **0.882** | **43 / 60** | 0.579 |
+
+v7 costs **1.3 points of mean support** and does not make the worst case worse.
+The jump from 19 to 43 affected images is the relative threshold doing its job —
+these are published figure panels, so most of them do carry annotation — but with
+no furniture labels for these 60 images that reading cannot be verified here, and
+some of the 24 new detections may be false positives. It is the one number in this
+table that a reviewer should push on.
+
+At v4 the worst image kept 0.094.
 
 The principle: **furniture is defined by being drawn on top** — small, thin, high
 local contrast — not by absolute intensity.
 
-A seventh fix, in `mask_pyramid`: an any-pixel downsample rule inflated an 18%
+A further fix, in `mask_pyramid`: an any-pixel downsample rule inflated an 18%
 fine mask to 48% at the coarsest level and left zero usable patches. A majority
 rule keeps it proportional.
+
+### The v6 failure — furniture reproduced in generated output
+
+Found by looking at `outputs/random/random_sources_seed777.png`, then under v6: the samples from source
+`ec2cc16d2a` contain **legible fragments of the panel letter and the "100 nm"
+scale bar**. The exclusion mask was applied. It caught none of it.
+
+| | v6 | v7 |
+|---|---|---|
+| recall, panel letter "(b)" | **0.00** | 0.94 |
+| recall, "100 nm" caption and bar | **0.00** | 0.83 |
+| fine-level bank patches carrying furniture brightness | 3.02% | **0.00%** |
+| specimen wrongly masked | — | 0.5% |
+| patch support, `ec2cc16d2a` | 0.914 | 0.877 |
+| patch support, headline source `f32c7bd62b` | 0.701 | 0.677 |
+
+**Two independent blind spots, both measured:**
+
+1. **The saturation cut-off was absolute.** Printed figures are rescaled and
+   recompressed, so this annotation peaks at **0.976** against a 0.52 background
+   — visibly white, and below the 0.98 cut. The whole frame held 16 pixels above
+   it, under the 40-pixel area floor. Both content detectors start from a
+   saturation test, so **no candidate was ever formed**; only the 2% border trim
+   fired, and the bar is not in the border.
+2. **The local-contrast window was smaller than the furniture is thick.**
+   `_stands_out_locally` compares each pixel to a median over a fixed 9×9 window.
+   The bar is 5–28 px thick, so the median inside it returns the bar's own value:
+   measured contrast **0.078** against a 0.25 threshold. It needs a 25×25 window
+   before the bar registers at all.
+
+**Why the fix needed a third part.** A relative threshold always finds a top
+percentile, so on a panel whose specimen *is* the brightest thing it selects the
+particles. What separates annotation from specimen is not brightness but bulk: a
+solid blob is its own local background so only its rim stands out (measured
+0.06), while text and rules stand out throughout (0.32–1.00). v7 requires 30% of
+a component to stand out — but **only for components admitted by the relative
+threshold**, since genuine saturation is unambiguous and v6's behaviour there was
+correct. Without that carve-out the fix broke the v4 regression test.
+
+**The methodological finding — this is the part worth reporting.** The policy was
+tuned on `support_fraction`, and `run_furniture_audit.py` reports mask %, support,
+affected count and worst case. **Every one of those is a precision measure.**
+Nothing measured recall, so a policy with zero recall passed the audit with
+healthy support for as long as it existed. Every furniture test also used a
+synthetic panel whose furniture is written as exactly `1.0`, which is the one
+value real EMPS annotation never takes.
+
+### The same failure in its other form — exclusion skipped entirely
+
+Found while tracing which code paths apply the mask. `build_model` in
+`sid/pipeline.py` had no exclusion parameter at all, and `build_banks` treats a
+missing mask as "no exclusion wanted", so it built full banks in silence.
+`make_panel.py` reached generation through it — the panel format intended for
+presentation was the one path generating **without the Layer-1 guard**.
+
+No reported result was affected: all four drivers behind the numbers in this file
+build their banks directly and pass a mask. But the Layer-1 gate is unconditional
+("no accepted patch touches figure furniture"), and the Layer-2 deliverable asks
+for an assertion by name, which did not exist.
+
+Fixed the way `prepare_source` already handles hidden data — **the guard is on by
+default and has to be switched off deliberately**:
+
+* `build_model(..., exclude=mask)` takes a full-resolution mask from the caller,
+  and computes one from the source if none is given.
+* `exclude_furniture=False` is the explicit opt-out.
+* `PatchBank.exclusion_applied` records the fact, because inspecting pixels cannot
+  tell "masked" apart from "this source had no furniture".
+* `assert_furniture_excluded(banks)` fails loudly, and is called by `generate`,
+  `generate_set` and `make_panel.py`.
+
+Tested by failing: `tests/test_pipeline_furniture.py`, five tests.
+
+Regression gate: `tests/test_furniture_real.py`, five tests on the real image —
+recall on both ground-truth boxes, the premise that the furniture is unsaturated,
+a precision guard so recall cannot be bought by masking the specimen, and a bank
+contamination check.
 
 ## Modules
 

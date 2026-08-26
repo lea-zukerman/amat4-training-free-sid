@@ -13,6 +13,7 @@ from PIL import Image
 
 from .data import DEFAULT_ROOT, load_image
 from .evaluate import evaluate_set
+from .furniture import furniture_mask, mask_pyramid
 from .manifest import assert_not_hidden, load_manifest
 from .patches import build_banks
 from .pyramid import build_pyramid, detail_sigmas, resize
@@ -48,6 +49,27 @@ def prepare_source(
     return resize(square, (working_size, working_size))
 
 
+class FurnitureLeak(AssertionError):
+    """Raised when a patch bank was built without figure-furniture exclusion."""
+
+
+def assert_furniture_excluded(banks) -> None:
+    """Fail loudly if any bank could contain figure furniture.
+
+    The Layer-2 deliverable the task document asks for by name. `build_banks`
+    treats a missing mask as "no exclusion wanted" and builds a full bank in
+    silence, so without this check the guard can be skipped by simply forgetting
+    it -- which is exactly how `make_panel.py` came to generate its panel without
+    Layer-1 protection while every other driver applied it.
+    """
+    leaks = [i for i, b in enumerate(banks) if b is not None and not b.exclusion_applied]
+    if leaks:
+        raise FurnitureLeak(
+            f"patch banks at levels {leaks} were built with no furniture exclusion; "
+            "a generator will reproduce scale bars and panel letters from them"
+        )
+
+
 def build_model(
     source: np.ndarray,
     patch_size: int = 7,
@@ -55,15 +77,39 @@ def build_model(
     max_patches: int = 10_000,
     n_components: int | None = 16,
     sigma_max: float = 0.5,
+    exclude: np.ndarray | None = None,
+    exclude_furniture: bool = True,
 ):
     """Cut the source into multiscale patch banks. This is the entire 'training'.
 
     Returns (banks, shapes, level_sigmas). `level_sigmas` is read off the source
     pyramid rather than assumed, so each level's noise budget matches the amount
     of detail that level has to invent.
+
+    Furniture exclusion is **on by default and must be switched off deliberately**,
+    the same way `prepare_source` refuses hidden-test data unless asked. A guard
+    you have to remember to enable is a guard that will be forgotten.
+
+    `exclude` takes a source-resolution mask from the caller. Prefer it: the
+    drivers compute the mask on the full-resolution frame, where thin furniture is
+    still several pixels wide. Recomputing it here, from an already-downsampled
+    source, is the weaker option and only the fallback.
     """
     pyramid = build_pyramid(source, factor=factor, min_size=32)
-    banks = build_banks(pyramid, size=patch_size, max_patches=max_patches, n_components=n_components)
+
+    masks = None
+    if exclude is None and exclude_furniture:
+        exclude = furniture_mask(source)
+    if exclude is not None and exclude_furniture:
+        masks = mask_pyramid(exclude, [level.shape for level in pyramid])
+
+    banks = build_banks(
+        pyramid,
+        size=patch_size,
+        max_patches=max_patches,
+        n_components=n_components,
+        exclude_pyramid=masks,
+    )
     return banks, [level.shape for level in pyramid], detail_sigmas(pyramid, sigma_max)
 
 
@@ -80,6 +126,7 @@ def generate(
     banks, shapes, sigmas = build_model(
         source, patch_size, factor, max_patches, sigma_max=config.sigma_max
     )
+    assert_furniture_excluded(banks)
     return [sample(banks, shapes, seed=s, config=config, level_sigmas=sigmas) for s in seeds]
 
 
@@ -171,6 +218,7 @@ def generate_set(
     banks, shapes, sigmas = build_model(
         source, patch_size, factor, sigma_max=config.sigma_max
     )
+    assert_furniture_excluded(banks)
     paths = []
     started = time.perf_counter()
     for seed in seeds:

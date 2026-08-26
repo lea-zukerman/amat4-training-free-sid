@@ -38,14 +38,45 @@ class FurniturePolicy:
     border_fraction: float = 0.02
     extreme_low: float = 0.02  # below this is "saturated black"
     extreme_high: float = 0.98  # above this is "saturated white"
+    extreme_percentile: float | None = None  # if set, also treat the image's own tails as extreme
     min_component_area: int = 40  # ignore specks; real furniture is bigger
     max_component_fraction: float = 0.15  # annotation is small; a substrate is not
     local_contrast: float = 0.25  # furniture stands out from its surroundings
     context_radius: int = 4  # neighbourhood ring used to measure that contrast
+    context_fraction: float | None = None  # if set, scale that ring with the panel
+    min_stand_out_fraction: float | None = None  # share of a component that must stand out
     line_min_length_fraction: float = 0.12
     line_max_thickness: int = 6
     dilate: int = 3  # grow the mask so patches never clip a furniture edge
     notes: str = ""
+
+    def extremes(self, img: np.ndarray) -> tuple[float, float]:
+        """The (low, high) intensities counted as extreme for this image.
+
+        Absolute cut-offs assume annotation is drawn in pure black or pure white.
+        Printed figures are rescaled and recompressed, so real burned-in text
+        often peaks below the cut and produces no candidate at all. When
+        `extreme_percentile` is set, the image's own tails are admitted as well,
+        and whichever rule is less strict wins. On a genuinely saturated panel
+        the percentile lands at 1.0 and the absolute cut-off still governs.
+        """
+        low, high = self.extreme_low, self.extreme_high
+        if self.extreme_percentile is not None:
+            high = min(high, float(np.percentile(img, self.extreme_percentile)))
+            low = max(low, float(np.percentile(img, 100.0 - self.extreme_percentile)))
+        return low, high
+
+    def radius(self, shape: tuple[int, int]) -> int:
+        """Half-width of the neighbourhood used to judge local contrast.
+
+        The window has to be wider than the furniture is thick, or the median
+        inside a bar returns the bar's own value and the bar becomes its own
+        background. Furniture thickness scales with the panel, so a fixed radius
+        tuned on one resolution silently fails on a larger one.
+        """
+        if self.context_fraction is None:
+            return self.context_radius
+        return max(self.context_radius, int(round(self.context_fraction * min(shape))))
 
 
 # Version history. Later entries supersede earlier ones; earlier ones are kept
@@ -110,7 +141,29 @@ POLICY_VERSIONS: list[FurniturePolicy] = [
             "can no longer masquerade as a sheet of scale bars. Together with the "
             "local-contrast rule from v5, furniture is now defined by what makes "
             "it furniture -- drawn on top, small, high local contrast, thin -- "
-            "rather than by absolute intensity. Current policy."
+            "rather than by absolute intensity. Fails on printed figures whose "
+            "annotation never saturates: measured ZERO recall on ec2cc16d2a, "
+            "whose panel letter and scale bar sit at 0.88-0.98 against a 0.52 "
+            "background. The furniture was reproduced legibly in generated "
+            "samples while the audit reported healthy support."
+        ),
+    ),
+    FurniturePolicy(
+        name="v7-relative-extremes",
+        extreme_percentile=99.0,
+        context_fraction=0.04,
+        min_stand_out_fraction=0.30,
+        notes=(
+            "Two blind spots, both found by measuring recall instead of support. "
+            "(1) The saturation cut-off was absolute, so annotation that peaks at "
+            "0.976 produced no candidate at all; the image's own 99th percentile "
+            "is now admitted as extreme too, and whichever rule is less strict "
+            "wins, so saturated panels behave exactly as in v6. (2) The local "
+            "contrast window was a fixed 9x9 while the bar is 5-28px thick, so "
+            "the median inside the bar returned the bar's own value -- measured "
+            "contrast 0.078 against a 0.25 threshold. The window now scales with "
+            "the panel. Recall on ec2cc16d2a: 0.00 -> 0.94 letter, 0.83 bar. "
+            "Current policy."
         ),
     ),
 ]
@@ -143,7 +196,7 @@ def _stands_out_locally(img: np.ndarray, policy: FurniturePolicy) -> np.ndarray:
     """
     if policy.local_contrast <= 0:
         return np.ones(img.shape, dtype=bool)
-    radius = policy.context_radius * 2 + 1
+    radius = policy.radius(img.shape) * 2 + 1
     background = cv2.medianBlur((img * 255).astype(np.uint8), radius | 1).astype(np.float32) / 255
     return np.abs(img - background) >= policy.local_contrast
 
@@ -166,9 +219,17 @@ def _extreme_component_mask(img: np.ndarray, policy: FurniturePolicy) -> np.ndar
         return mask
 
     max_area = policy.max_component_fraction * img.size
-    ring = np.ones((policy.context_radius * 2 + 1,) * 2, np.uint8)
+    ring = np.ones((policy.radius(img.shape) * 2 + 1,) * 2, np.uint8)
+    low, high = policy.extremes(img)
+    # Needed only by the stand-out rule, and the median blur behind it is not free.
+    stands_out = (
+        _stands_out_locally(img, policy) if policy.min_stand_out_fraction is not None else None
+    )
 
-    for extreme in (img <= policy.extreme_low, img >= policy.extreme_high):
+    for extreme, absolute in (
+        (img <= low, img <= policy.extreme_low),
+        (img >= high, img >= policy.extreme_high),
+    ):
         count, labels, stats, _ = cv2.connectedComponentsWithStats(
             extreme.astype(np.uint8), connectivity=8
         )
@@ -178,6 +239,25 @@ def _extreme_component_mask(img: np.ndarray, policy: FurniturePolicy) -> np.ndar
                 continue
 
             component = labels == label
+
+            # A relative extreme threshold always finds a top percentile, so on an
+            # image whose specimen IS the brightest thing the candidates are the
+            # particles themselves. What separates them from annotation is not
+            # brightness but bulk: a solid blob is its own local background, so
+            # only its rim stands out, while text and rules stand out throughout.
+            # Measured -- specimen discs 0.06, real furniture 0.32-1.00.
+            #
+            # Only components admitted by the RELATIVE threshold need this test.
+            # Genuine saturation is not ambiguous: nothing in a micrograph holds
+            # 1.0 over thousands of pixels, so a truly saturated block stays
+            # furniture however bulky it is, exactly as in v6.
+            if (
+                stands_out is not None
+                and not absolute[component].mean() >= 0.5
+                and stands_out[component].mean() < policy.min_stand_out_fraction
+            ):
+                continue
+
             dilated = cv2.dilate(component.astype(np.uint8), ring).astype(bool)
             surround = dilated & ~component
             if not surround.any():
@@ -200,9 +280,9 @@ def _straight_line_mask(img: np.ndarray, policy: FurniturePolicy) -> np.ndarray:
     if policy.line_min_length_fraction > 1.0:
         return mask
 
+    low, high = policy.extremes(img)
     binary = (
-        ((img <= policy.extreme_low) | (img >= policy.extreme_high))
-        & _stands_out_locally(img, policy)
+        ((img <= low) | (img >= high)) & _stands_out_locally(img, policy)
     ).astype(np.uint8)
     thickness = policy.line_max_thickness
 

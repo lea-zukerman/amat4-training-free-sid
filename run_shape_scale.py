@@ -102,58 +102,62 @@ def measure(stem: str) -> list[dict]:
     return rows
 
 
-args = sys.argv[1:]
-if not args:
-    stems = ["f32c7bd62b"]
-elif len(args) == 1 and args[0].isdigit():
-    stems = [r["stem"] for r in rank_sources()[: int(args[0])]]
-else:
-    stems = args
-
-all_rows = []
-for stem in stems:
-    rows = measure(stem)
-    all_rows += rows
-    print(f"\n{stem}   patch {PATCH}x{PATCH}, working size {WORK}")
-    print(f"{'level':>10} {'n':>4} {'length':>7} {'width':>6} {'aspect':>7} "
-          f"{'patch sees':>11}  verdict")
-    for r in rows:
-        if not r["elongated"]:
-            verdict = "blob - too few pixels to be straight"
-        elif not r["fits_in_patch"]:
-            verdict = f"elongated, but patch sees only {r['patch_covers']:.0%}"
-        else:
-            verdict = "*** ELONGATED AND FITS ***"
-        print(f"{r['level']:>10} {r['particles']:>4} {r['length']:>7.1f} {r['width']:>6.1f} "
-              f"{r['aspect']:>7.1f} {r['patch_covers']:>10.0%}  {verdict}", flush=True)
-
-    # The gap is only meaningful for sources whose particles are elongated at all.
-    # A source of round particles trivially has no level where an object is both
-    # elongated and patch-sized, and that says nothing -- there is no elongation
-    # for the method to lose. Counting those as gapped would inflate the result.
-    if not any(r["elongated"] for r in rows):
-        print("  -> round particles, not applicable (nothing elongated to preserve)")
-    elif any(r["both"] for r in rows):
-        print("  -> some level can represent a straight rod")
+def main() -> None:
+    args = sys.argv[1:]
+    if not args:
+        stems = ["f32c7bd62b"]
+    elif len(args) == 1 and args[0].isdigit():
+        stems = [r["stem"] for r in rank_sources()[: int(args[0])]]
     else:
-        print("  -> SCISSORS GAP: no level is both elongated and patch-sized")
+        stems = args
 
-OUT.mkdir(parents=True, exist_ok=True)
-csv_path = OUT / "shape_scale.csv"
-with open(csv_path, "w", newline="", encoding="utf-8") as fh:
-    writer = csv.DictWriter(fh, fieldnames=list(all_rows[0]))
-    writer.writeheader()
-    writer.writerows(all_rows)
+    all_rows = []
+    for stem in stems:
+        rows = measure(stem)
+        all_rows += rows
+        print(f"\n{stem}   patch {PATCH}x{PATCH}, working size {WORK}")
+        print(f"{'level':>10} {'n':>4} {'length':>7} {'width':>6} {'aspect':>7} "
+              f"{'patch sees':>11}  verdict")
+        for r in rows:
+            if not r["elongated"]:
+                verdict = "blob - too few pixels to be straight"
+            elif not r["fits_in_patch"]:
+                verdict = f"elongated, but patch sees only {r['patch_covers']:.0%}"
+            else:
+                verdict = "*** ELONGATED AND FITS ***"
+            print(f"{r['level']:>10} {r['particles']:>4} {r['length']:>7.1f} {r['width']:>6.1f} "
+                  f"{r['aspect']:>7.1f} {r['patch_covers']:>10.0%}  {verdict}", flush=True)
 
-def rows_of(stem):
-    return [r for r in all_rows if r["stem"] == stem]
+        # The gap is only meaningful for sources whose particles are elongated at all.
+        # A source of round particles trivially has no level where an object is both
+        # elongated and patch-sized, and that says nothing -- there is no elongation
+        # for the method to lose. Counting those as gapped would inflate the result.
+        if not any(r["elongated"] for r in rows):
+            print("  -> round particles, not applicable (nothing elongated to preserve)")
+        elif any(r["both"] for r in rows):
+            print("  -> some level can represent a straight rod")
+        else:
+            print("  -> SCISSORS GAP: no level is both elongated and patch-sized")
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    csv_path = OUT / "shape_scale.csv"
+    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(all_rows[0]))
+        writer.writeheader()
+        writer.writerows(all_rows)
+
+    def rows_of(stem):
+        return [r for r in all_rows if r["stem"] == stem]
 
 
-elongated = [s for s in stems if any(r["elongated"] for r in rows_of(s))]
-gapped = [s for s in elongated if not any(r["both"] for r in rows_of(s))]
+    elongated = [s for s in stems if any(r["elongated"] for r in rows_of(s))]
+    gapped = [s for s in elongated if not any(r["both"] for r in rows_of(s))]
 
-print(f"\n{'=' * 66}")
-print(f"  sources with elongated particles at some level: {len(elongated)} / {len(stems)}")
-print(f"  of those, no level is both elongated and patch-sized: {len(gapped)} / {len(elongated)}")
-print(f"  (the other {len(stems) - len(elongated)} have round particles -- not applicable)")
-print(f"\nwrote {csv_path}")
+    print(f"\n{'=' * 66}")
+    print(f"  sources with elongated particles at some level: {len(elongated)} / {len(stems)}")
+    print(f"  of those, no level is both elongated and patch-sized: {len(gapped)} / {len(elongated)}")
+    print(f"  (the other {len(stems) - len(elongated)} have round particles -- not applicable)")
+    print(f"\nwrote {csv_path}")
+
+if __name__ == "__main__":
+    main()

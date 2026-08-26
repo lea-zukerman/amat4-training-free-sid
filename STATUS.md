@@ -155,21 +155,70 @@ moves):
 | 5 | 0.66 | 0.52 |
 | **7** | 0.69 | **0.69** |
 
-**The two arms disagree, which is why they were separated.** Arm A makes wider
-spacing look mildly better on fine contrast (0.69 → 0.72). Arm B shows the level
-count is what holds large-scale structure: dropping to 2 levels collapses coarse
-contrast by a factor of 2.5 while fine contrast does not move at all. Arm A's small
-fine-contrast gain is a *trade* against coarse structure, not an improvement.
+**Level count is the wrong variable.** Sorting every configuration by the
+coarsest level it reaches makes `coarse` contrast monotone, and level count drops
+out entirely:
+
+| configuration | coarsest level | coarse |
+|---|---|---|
+| 0.75, 2 levels | 144x144 | 0.28 |
+| 0.75, 3 levels | 108x108 | 0.36 |
+| 0.75, 5 levels | 61x61 | 0.52 |
+| **0.50, 3 levels** | **48x48** | **0.64** |
+| 0.60, 4 levels | 41x41 | 0.66 |
+| 0.75, 7 levels | 34x34 | 0.69 |
+
+Three levels gives coarse 0.36 or 0.64 depending only on where those three levels
+land. Three halvings from 192 reach 48; three quarter-steps reach only 108. What
+matters is **how coarse the coarsest level is**, which is what decides whether a
+7x7 patch spans a meaningful share of the frame -- 20.6% at 34x34 against 4.9% at
+144x144.
+
+**`factor=0.5` is a real candidate, not a trade to dismiss.** The full comparison,
+which an earlier version of this section presented one-sidedly:
+
+| | 0.50, 3 levels | 0.75, 7 levels |
+|---|---|---|
+| fine | **0.72** | 0.69 |
+| coarse | 0.64 | **0.69** |
+| copy | **0.013** | 0.021 |
+| **s/sample** | **4.6** | 8.6 |
+
+It wins on three of four metrics and runs nearly twice as fast, losing 0.05 of
+coarse contrast. On the headline source at a matched seed it wins on all four
+(fine 0.73 / coarse 0.69 / 3.1s against 0.62 / 0.63 / 11.9s), so per-source
+variation is larger than the difference between configurations.
+
+**But none of it touches the failure that matters.** Particle geometry in the
+samples, measured with `run_shape_scale.py`'s detector against the source:
+
+| | particles | length | aspect |
+|---|---|---|---|
+| **source** | 146 | **15.5** | **3.9** |
+| factor 0.50 | 140 | 8.0 | 1.8 |
+| factor 0.60 | 139 | 8.5 | 2.1 |
+| factor 0.75 | 164 | 8.5 | 2.1 |
+
+All three produce particles **half the source's length and half its aspect ratio**
+-- blobs of aspect ~2 where the source has rods of aspect 3.9, off by 45-48%
+regardless of factor. The pyramid is not what limits shape; patch size is, exactly
+as the scissors gap predicts.
 
 **Consequences:**
 
-1. **7 levels is now justified by measurement**, not by the default it started as.
-   The spec's stated reason was "smoother transitions"; what the levels actually
-   buy is large-scale structure, which is a different claim.
-2. **The 2-scale guess is not supported.** Two levels is where coarse contrast is
-   worst. Whatever explains the team lead's step-count result, this is evidence
-   against scale count being it.
-3. **Nothing changed in the shipped configuration.** `factor` stays 0.75.
+1. **7 levels is defensible but no longer obviously right.** The spec's stated
+   reason was "smoother transitions"; what the levels actually buy is reaching a
+   coarse enough scale, which `factor=0.5` also does in three levels at half the
+   cost.
+2. **The 2-scale guess is not supported.** Two levels at factor 0.75 stops at
+   144x144, where coarse contrast is worst. But the comparison to make with the
+   team lead is **the coarsest level reached**, not the level count -- two levels
+   at a different base resolution could reach much coarser than 144x144, and that
+   is worth asking him.
+3. **Nothing changed in the shipped configuration.** `factor` stays 0.75, because
+   switching on 4 sources at one seed each would repeat the mistake this file has
+   already corrected three times today. A proper comparison needs more sources and
+   a look at the images; `outputs/walkthrough/L5_pyramid_factor.png` is the start.
 4. Had only `fine` been measured, 2 levels would have looked equivalent to 7 and
    30% cheaper. `scale_contrast` is the metric that prevents that mistake, and it
    exists because an earlier calibration made exactly it.

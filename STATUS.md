@@ -18,6 +18,7 @@ python run_furniture_audit.py v6 v7 # L1 furniture policy support audit
 python run_shape_scale.py 12        # why elongated particles come out curved
 python run_step_count.py 6          # how many diffusion steps are needed
 python run_scale_ablation.py 4      # L5 scale ablation, both arms
+python run_factor_compare.py 10 3   # paired factor comparison, 10 sources
 python run_tests.py                 # 110 tests
 ```
 
@@ -25,6 +26,8 @@ Data lives once, shared, at `AMAT_DATA_ROOT` (`C:\AMAT_data`). Nothing is copied
 into this repo. EMPS is in `emps/` (cloned from github.com/by256/emps).
 
 Read `WALKTHROUGH.md` first — it explains each layer, in Hebrew.
+`CODE_GUIDE.md` walks the code function by function, also in Hebrew.
+**`NEXT_STEPS.md` says where to pick up and what has already been ruled out.**
 
 ## THE headline result — source selection is not optional
 
@@ -174,20 +177,31 @@ matters is **how coarse the coarsest level is**, which is what decides whether a
 7x7 patch spans a meaningful share of the frame -- 20.6% at 34x34 against 4.9% at
 144x144.
 
-**`factor=0.5` is a real candidate, not a trade to dismiss.** The full comparison,
-which an earlier version of this section presented one-sidedly:
+**`factor=0.5` looked like a real candidate on 4 sources. It is not.**
+`run_factor_compare.py` re-ran it properly -- 10 sources, 3 seeds each, every
+factor on the same sources and seeds so the comparison is paired:
 
-| | 0.50, 3 levels | 0.75, 7 levels |
-|---|---|---|
-| fine | **0.72** | 0.69 |
-| coarse | 0.64 | **0.69** |
-| copy | **0.013** | 0.021 |
-| **s/sample** | **4.6** | 8.6 |
+| factor | fine | coarse | copy | length error | s/sample |
+|---|---|---|---|---|---|
+| 0.50 | 0.67 | 0.61 | 0.196 | 40.9% | **3.9** |
+| 0.60 | 0.66 | 0.63 | 0.222 | 41.8% | 4.8 |
+| **0.75 (shipped)** | 0.65 | **0.64** | 0.247 | **33.1%** | 6.4 |
 
-It wins on three of four metrics and runs nearly twice as fast, losing 0.05 of
-coarse contrast. On the headline source at a matched seed it wins on all four
-(fine 0.73 / coarse 0.69 / 3.1s against 0.62 / 0.63 / 11.9s), so per-source
-variation is larger than the difference between configurations.
+Paired win counts against 0.75, per source:
+
+| factor | fine | coarse | copy | faster |
+|---|---|---|---|---|
+| 0.50 | 6/10 | **4/10** | 8/10 | 9/10 |
+| 0.60 | 6/10 | 6/10 | 6/10 | 8/10 |
+
+**6/10 and 4/10 are coin flips.** On 4 sources at one seed this looked like a
+clear win on three metrics; with paired counts over 10 sources the quality
+difference disappears. What survives is that 0.50 is genuinely faster (9/10) --
+and that **0.75 is consistently best on particle length error** (33% against 41%),
+which is the shape measure the failing gate is about.
+
+The earlier write-up in this section called 0.5 "a real candidate, not a trade to
+dismiss". That was based on 4 sources and was wrong.
 
 **But none of it touches the failure that matters.** Particle geometry in the
 samples, measured with `run_shape_scale.py`'s detector against the source:
@@ -215,10 +229,10 @@ as the scissors gap predicts.
    team lead is **the coarsest level reached**, not the level count -- two levels
    at a different base resolution could reach much coarser than 144x144, and that
    is worth asking him.
-3. **Nothing changed in the shipped configuration.** `factor` stays 0.75, because
-   switching on 4 sources at one seed each would repeat the mistake this file has
-   already corrected three times today. A proper comparison needs more sources and
-   a look at the images; `outputs/walkthrough/L5_pyramid_factor.png` is the start.
+3. **Nothing changed in the shipped configuration.** `factor` stays 0.75, now on
+   a paired 10-source comparison rather than on the default it started as. It is
+   also the best of the three on particle length error, which is the only measure
+   here that speaks to the failing gate.
 4. Had only `fine` been measured, 2 levels would have looked equivalent to 7 and
    30% cheaper. `scale_contrast` is the metric that prevents that mistake, and it
    exists because an earlier calibration made exactly it.

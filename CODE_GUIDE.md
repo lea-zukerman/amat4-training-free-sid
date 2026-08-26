@@ -604,6 +604,7 @@ return min(viable, key=lambda r: hist_w + grad_w)
 | `run_failure_gallery.py` | כשלים לאורך הדירוג |
 | `run_random_source.py` | בלי דירוג בכלל |
 | `run_copying_study.py` | 40 מקורות — האם `uniformity` מנבא |
+| `run_shape_scale.py` | פער המספריים — למה מוטות יוצאים מעוקלים |
 
 **`run_tests.py` הוא כתיבה עצמית** כי pip חסום (SSL). הטסטים נשארים
 תואמי-pytest — פונקציות רגילות, `assert` רגיל, **בלי `@pytest.fixture`**.

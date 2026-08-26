@@ -15,6 +15,7 @@ python run_random_source.py 5       # what happens with NO source selection
 python run_optimize.py              # settings sweep driven by the failing gates
 python run_nist_verify.py           # L4 correctness gate on the NIST fixture
 python run_furniture_audit.py v6 v7 # L1 furniture policy support audit
+python run_shape_scale.py 12        # why elongated particles come out curved
 python run_tests.py                 # 110 tests
 ```
 
@@ -135,6 +136,44 @@ Measured orientation coherence by scale, which explains why:
 Rod alignment is a fine-scale property, so no coarse level can decide it. That
 rules out the obvious fixes and makes shape recovery an open problem rather than
 a parameter to turn.
+
+### Why shape fails — the scissors gap (`run_shape_scale.py`)
+
+Measured, rather than the earlier hand-waving that the coarse levels "lack the
+information". They do not: at 81x81 a 7x7 patch spans **120% of a particle**, so
+it sees the whole object. The problem is that the object is not yet shaped.
+
+Two conditions must hold **at the same level** for a patch bank to encode "this
+is a straight rod": the object must have enough pixels to be elongated, and a
+patch must cover the whole object. On `f32c7bd62b` no level satisfies both:
+
+| level | particle | aspect | a 7x7 patch spans | |
+|---|---|---|---|---|
+| 34x34 | 5.0 x 2.8 | 1.8 | 140% | whole object, but it is a blob |
+| 81x81 | 5.8 x 3.0 | 1.9 | 120% | whole object, still a blob |
+| **108x108** | 8.0 x 2.1 | **3.8** | **88%** | shaped — and now clipped |
+| 192x192 | 15.5 x 4.0 | 3.9 | **45%** | shaped, patch sees under half |
+
+The crossover from blob to rod (aspect 1.9 → 3.8) happens in the same step where
+patch coverage falls through 100%. The scissors close between 81x81 and 108x108.
+
+**Consequence:** at every level the fine bank can only supply *fragments* of a
+rod — a short edge at some angle. Nothing constrains successive fragments to hold
+one angle over 15 pixels, so chaining locally-plausible fragments is a random
+walk, and a random walk looks like a curved worm. That is the failure the panel
+shows.
+
+Over the 12 top-ranked sources: **8 have elongated particles at some level, and 5
+of those 8 have no level where an object is both elongated and patch-sized.** The
+other 4 sources have round particles, where the question does not arise — counted
+separately rather than folded in, since a round particle has no elongation to lose.
+
+**This makes the k=15 refutation less conclusive than it reads above.** The sweep
+applied k=15 at *every* level, including 34x34 where a 15x15 window spans 44% of
+the frame and empties the bank. It may have measured the damage at coarse levels
+rather than the benefit at fine ones. **Untested hypothesis: a patch size that
+grows only at the fine levels**, where the object is shaped and the current patch
+sees under half of it. Recorded as a hypothesis, not a result.
 
 ## Diagnostic adopted from the team lead's notebook
 

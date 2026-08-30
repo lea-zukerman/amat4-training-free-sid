@@ -85,6 +85,48 @@ Figures: `outputs/random/random_sources_seed777.png` (5 sources, policy v7),
 `outputs/copying_study/copying_study.png` (40 sources),
 `outputs/failures/failure_gallery.png`.
 
+## The copying threshold is not a stable ranking (`run_baseline_bench.py`)
+
+`copy_fraction` counts synthetic patches whose nearest source patch sits closer
+than `tau = 0.02`. That threshold was argued, never calibrated, and STATUS has
+listed it as a weakness. Measured on the four eligible sources the team nominated
+for the baseline comparison, it is worse than uncalibrated -- **the ranking it
+produces depends on the threshold**:
+
+| source | t=0.005 | t=0.01 | **t=0.02** | t=0.03 | t=0.05 | median nn |
+|---|---|---|---|---|---|---|
+| 586dc6cc59 | 0.000 | 0.000 | **0.095** | 0.339 | 0.746 | 0.0358 |
+| 802e607c7c | 0.000 | 0.000 | **0.000** | 0.000 | 0.779 | **0.0447** |
+| 2807b90ea9 | 0.000 | 0.015 | **0.172** | 0.487 | 0.801 | 0.0305 |
+| 434e287439 | 0.000 | 0.000 | **0.020** | **0.721** | 0.998 | 0.0259 |
+
+`434e287439` goes from 0.020 to 0.721 when the threshold moves by 0.01, and the
+"which source copies least" ordering changes three times across the sweep.
+
+**Why:** the nearest-neighbour distances are narrowly spread and centred
+differently per source. `802e607c7c` scores 0.000 at tau=0.02 only because none
+of its distances fall below 0.037 -- not because it copies less in kind.
+`434e287439` sits almost entirely between 0.019 and 0.038, so any threshold in
+that range cuts it near the middle of its own distribution.
+
+| source | p1 | median | p95 |
+|---|---|---|---|
+| 802e607c7c | 0.037 | 0.045 | 0.079 |
+| 586dc6cc59 | 0.013 | 0.036 | 0.074 |
+| 2807b90ea9 | 0.009 | 0.031 | 0.074 |
+| 434e287439 | 0.019 | 0.026 | 0.038 |
+
+**Consequence for cross-pipeline comparison:** a single `copy_fraction` is not
+comparable between pipelines unless every pipeline uses the same tau *and*
+publishes the sweep. **`median_nn_dist` needs no threshold** and is already
+computed in `evaluate_set`; it is the number to compare. It is now reported by
+`run_baseline_bench.py` alongside the full sweep.
+
+This does not retract the copying findings. The 40-source study and the furniture
+case used copy_fraction to separate 0.0000 from 0.9+, which no threshold in this
+range would reverse. What it does retract is any use of copy_fraction to rank
+sources or configurations that score close together.
+
 ## Full pipeline result (source `f32c7bd62b`, 192x192, 8 samples)
 
 | gate | value | verdict |

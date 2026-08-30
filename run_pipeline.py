@@ -46,7 +46,7 @@ from sid.pyramid import build_pyramid, detail_sigmas, resize
 from sid.sampler import SamplerConfig, sample
 from sid.source import crop_status_bar, rank_sources
 
-OUT = Path(__file__).parent / "outputs" / "pipeline"
+OUT_ROOT = Path(__file__).parent / "outputs" / "pipeline"
 WORK = 192
 PATCH = 7
 
@@ -70,6 +70,12 @@ if stem is None:
     stem = rank_sources()[0]["stem"]
 assert_not_hidden(stem, manifest)  # refuses hidden test data and DOI siblings
 print(f"\n  source: {stem}  (split={manifest[stem].split}, doi={manifest[stem].doi})")
+
+# Per-source output directory. A fixed path let one run silently overwrite
+# another's figures and report, which is how this project came to describe a
+# figure that had been replaced by a different run.
+OUT = OUT_ROOT / stem
+print(f"  output: {OUT}")
 
 raw = crop_status_bar(load_image(stem))
 mask_full = furniture_mask(raw, CURRENT_POLICY)
